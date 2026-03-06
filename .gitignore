@@ -1,0 +1,28 @@
+# Node modules
+node_modules/
+package-lock.json
+dist/
+
+# Maven
+target/
+*.jar
+!target/portfolio-0.0.1-SNAPSHOT.jar
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+
+# Environment
+.env
+.env.local

@@ -8,7 +8,10 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nri.portfolio.model.Account;
 import com.nri.portfolio.model.Asset;
 import com.nri.portfolio.model.Portfolio;
@@ -16,7 +19,45 @@ import com.nri.portfolio.model.Portfolio;
 @Service
 public class PortfolioService {
 
-    private static final double USD_TO_INR = 83.12;
+    private static final double DEFAULT_USD_TO_INR = 83.12;
+    private static final String EXCHANGE_RATE_API = "https://api.exchangerate-api.com/v4/latest/USD";
+    private static final long CACHE_DURATION = 3600000; // 1 hour in milliseconds
+    
+    private double cachedRate = DEFAULT_USD_TO_INR;
+    private long lastFetchTime = 0;
+    private RestTemplate restTemplate = new RestTemplate();
+    private ObjectMapper objectMapper = new ObjectMapper();
+
+    /**
+     * Fetches current USD to INR exchange rate from API
+     * Uses caching to avoid excessive API calls
+     * Falls back to default rate if API is unavailable
+     */
+    private double getCurrentUsdToInrRate() {
+        try {
+            // Return cached rate if still valid
+            if (System.currentTimeMillis() - lastFetchTime < CACHE_DURATION) {
+                return cachedRate;
+            }
+
+            // Fetch fresh rate from API
+            String response = restTemplate.getForObject(EXCHANGE_RATE_API, String.class);
+            JsonNode root = objectMapper.readTree(response);
+            double rate = root.path("rates").path("INR").asDouble(DEFAULT_USD_TO_INR);
+            
+            if (rate > 0) {
+                cachedRate = rate;
+                lastFetchTime = System.currentTimeMillis();
+                System.out.println("Updated exchange rate: 1 USD = " + rate + " INR");
+                return rate;
+            }
+        } catch (Exception e) {
+            System.err.println("Failed to fetch exchange rate: " + e.getMessage());
+            System.out.println("Using cached/default rate: 1 USD = " + cachedRate + " INR");
+        }
+        
+        return cachedRate;
+    }
 
     public Portfolio getPortfolioData(String filter) {
         List<Account> allAccounts = getAllAccounts();
@@ -27,8 +68,9 @@ public class PortfolioService {
         
         Portfolio portfolio = new Portfolio(totalBalance, filteredAccounts, assetAllocation);
         
+        double currentRate = getCurrentUsdToInrRate();
         Map<String, Double> rates = new HashMap<>();
-        rates.put("USD_TO_INR", USD_TO_INR);
+        rates.put("USD_TO_INR", currentRate);
         portfolio.setCurrencyRates(rates);
         
         return portfolio;
@@ -91,13 +133,14 @@ public class PortfolioService {
 
     private double convertToUSD(double amount, String currency) {
         if ("INR".equalsIgnoreCase(currency)) {
-            return amount / USD_TO_INR;
+            return amount / getCurrentUsdToInrRate();
         }
         return amount;
     }
 
     public double convertCurrency(double amount, String fromCurrency, String toCurrency) {
-        double inUSD = "USD".equalsIgnoreCase(fromCurrency) ? amount : amount / USD_TO_INR;
-        return "USD".equalsIgnoreCase(toCurrency) ? inUSD : inUSD * USD_TO_INR;
+        double rate = getCurrentUsdToInrRate();
+        double inUSD = "USD".equalsIgnoreCase(fromCurrency) ? amount : amount / rate;
+        return "USD".equalsIgnoreCase(toCurrency) ? inUSD : inUSD * rate;
     }
 }
